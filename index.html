@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rewind with surprise reveal</title>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Aref+Ruqaa:wght@400;700&family=Cairo:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --gold:#b08b62;
+    --pink:#f3b7b0;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:#070403;font-family:'Cairo',system-ui,sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent}
+
+  /* الخلفية الغامقة بإضاءة خفيفة في النص */
+  #stage{
+    position:fixed;inset:0;display:grid;place-items:center;
+    background:radial-gradient(ellipse at 50% 45%,#2b1b11 0%,#150d08 46%,#070403 100%);
+  }
+
+  /* الورقة + الولاعة */
+  #paperWrap{position:relative;opacity:0;z-index:2}
+  #paper{display:block;filter:drop-shadow(0 18px 28px rgba(0,0,0,.65))}
+  #paperWrap.vhs #paper{filter:blur(1.1px) saturate(.75) contrast(1.05) drop-shadow(0 18px 28px rgba(0,0,0,.65))}
+  #scan{
+    position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;
+    background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px);
+    mix-blend-mode:multiply;
+  }
+  #paperWrap.vhs #scan{opacity:1}
+
+  /* الولاعة */
+  #lighter{
+    position:absolute;left:0;top:0;width:40px;height:80px;z-index:3;
+    transform-origin:20px 10px;
+    transition:transform 1s cubic-bezier(.6,.05,.25,1);
+    filter:drop-shadow(0 6px 8px rgba(0,0,0,.6));
+  }
+  #lighter svg{display:block}
+  #flame{
+    position:absolute;left:13px;top:-22px;width:14px;height:30px;
+    transform-origin:50% 100%;transform:scale(0);opacity:0;
+    transition:transform .35s ease-out,opacity .35s;
+    border-radius:50% 50% 50% 50% / 62% 62% 38% 38%;
+    background:radial-gradient(ellipse at 50% 78%,#fff6c8 0%,#ffd467 30%,#ff8a1f 62%,rgba(255,60,0,0) 100%);
+    box-shadow:0 0 26px 10px rgba(255,140,40,.45),0 0 60px 26px rgba(255,100,20,.2);
+  }
+  #flame.on{transform:scale(1);opacity:1;animation:flick .18s infinite alternate ease-in-out}
+  @keyframes flick{
+    from{transform:scale(1,1) skewX(-3deg)}
+    to{transform:scale(.92,1.1) skewX(3deg)}
+  }
+
+  /* الجزيئات (شرر + دخان) */
+  #fx{position:fixed;inset:0;pointer-events:none;z-index:4}
+
+  /* شريط الريوايند */
+  #rw{
+    position:fixed;top:18px;left:18px;z-index:6;direction:ltr;
+    font:600 11px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;color:#e9dcc8;
+    display:flex;align-items:center;gap:8px;opacity:0;transition:opacity .4s;
+    padding:6px 10px;border-radius:4px;background:rgba(0,0,0,.45);
+  }
+  #rw.show{opacity:1}
+  #rw i{width:7px;height:7px;border-radius:50%;background:#ff3b3b;animation:blink 1s steps(2) infinite}
+  @keyframes blink{50%{opacity:.15}}
+
+  /* الرسالة */
+  #msg{
+    position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    text-align:center;padding:0 24px;pointer-events:none;
+  }
+  #msg > *{opacity:0;transform:translateY(10px);transition:opacity 1.2s ease,transform 1.2s ease}
+  #msg.show > *{opacity:1;transform:none}
+  #msg.show > :nth-child(2){transition-delay:.35s}
+  #msg.show > :nth-child(3){transition-delay:.7s}
+  #msg.show > :nth-child(4){transition-delay:1.2s}
+  #msg.show > :nth-child(5){transition-delay:2s}
+  #msg .tag{font:600 10px/1 'Cairo',sans-serif;letter-spacing:.38em;color:var(--gold);text-transform:uppercase;direction:ltr}
+  #msg .heart{font-size:34px;color:var(--pink);margin:18px 0 14px;text-shadow:0 0 22px rgba(243,183,176,.6);animation:beat 1.8s infinite ease-in-out}
+  @keyframes beat{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+  #msg .line{width:44px;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);margin-bottom:20px}
+  #msg h1{font-weight:700;font-size:clamp(22px,6vw,34px);line-height:1.6;color:#fff;text-shadow:0 2px 18px rgba(0,0,0,.6)}
+  #msg p{margin-top:18px;font-family:'Aref Ruqaa',serif;font-size:clamp(15px,3.6vw,19px);color:#cdb9a5}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="paperWrap">
+    <canvas id="paper"></canvas>
+    <div id="scan"></div>
+    <div id="lighter">
+      <div id="flame"></div>
+      <svg viewBox="0 0 40 80" width="40" height="80" aria-hidden="true">
+        <defs>
+          <linearGradient id="metal" x1="0" x2="1">
+            <stop offset="0" stop-color="#6f7479"/>
+            <stop offset=".35" stop-color="#eef0f2"/>
+            <stop offset=".7" stop-color="#a9adb2"/>
+            <stop offset="1" stop-color="#555a5f"/>
+          </linearGradient>
+        </defs>
+        <rect x="6" y="28" width="28" height="50" rx="5" fill="url(#metal)"/>
+        <rect x="6" y="15" width="28" height="16" rx="3" fill="url(#metal)"/>
+        <rect x="15" y="6" width="10" height="11" rx="2" fill="#8b9096"/>
+        <rect x="6" y="29" width="28" height="3" fill="rgba(0,0,0,.28)"/>
+      </svg>
+    </div>
+  </div>
+</div>
+
+<canvas id="fx"></canvas>
+
+<div id="rw"><i></i><span id="rwText">REWIND ◀◀ 00:11</span></div>
+
+<div id="msg">
+  <div class="tag">A little surprise</div>
+  <div class="heart">♥</div>
+  <div class="line"></div>
+  <h1>فيه حاجات... حتى النار<br>مش بتقدر تمحيها</h1>
+  <p>وأجمل ذكرى، حبي اللي بيفضل عايش جوانا.</p>
+</div>
+
+<script>
+/* =========================================================
+   1) إعدادات عامة
+   ========================================================= */
+const $ = s => document.querySelector(s);
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+// حجم الورقة (بالـ CSS px) — بيتظبط على حجم الشاشة
+const W = Math.round(Math.min(300, innerWidth * 0.72, innerHeight * 0.5));
+const H = Math.round(W * 1.36);
+const PW = Math.round(W * dpr), PH = Math.round(H * dpr), NP = PW * PH;
+
+const paper = $('#paper'), pctx = paper.getContext('2d');
+paper.width = PW; paper.height = PH;
+paper.style.width = W + 'px'; paper.style.height = H + 'px';
+$('#paperWrap').style.width = W + 'px';
+$('#paperWrap').style.height = H + 'px';
+
+// نقطة بداية الحريق (قدام الولاعة)، بالـ CSS px
+const IGN = { x: W * 0.36, y: H - 12 };
+
+/* =========================================================
+   2) رسم الورقة (مرة واحدة على canvas مخفي)
+   ========================================================= */
+let SRC;            // بيكسلات الورقة الأصلية
+let SRC_IMG;        // ImageData جاهزة نرجعها لما الورقة تبقى سليمة
+
+function makePaper() {
+  const c = document.createElement('canvas');
+  c.width = PW; c.height = PH;
+  const x = c.getContext('2d');
+  x.scale(dpr, dpr);
+
+  // لون الورقة
+  const g = x.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#f2e7ca'); g.addColorStop(1, '#dfcea2');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+
+  // حبيبات خفيفة
+  for (let i = 0; i < 1800; i++) {
+    x.fillStyle = `rgba(120,90,40,${Math.random() * 0.07})`;
+    x.fillRect(Math.random() * W, Math.random() * H, Math.random() * 2 + .5, Math.random() * 2 + .5);
+  }
+  // سطور الكراسة
+  x.strokeStyle = 'rgba(90,110,150,.28)'; x.lineWidth = 1;
+  for (let y = H * 0.2; y < H; y += H * 0.058) {
+    x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke();
+  }
+  // هامش أحمر
+  x.strokeStyle = 'rgba(180,70,70,.25)';
+  x.beginPath(); x.moveTo(W * 0.12, 0); x.lineTo(W * 0.12, H); x.stroke();
+  // ثنية الورقة
+  const f = x.createLinearGradient(0, H * 0.8, 0, H * 0.84);
+  f.addColorStop(0, 'rgba(0,0,0,0)'); f.addColorStop(.5, 'rgba(90,60,20,.12)'); f.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = f; x.fillRect(0, H * 0.8, W, H * 0.04);
+  // أثر كوباية قهوة
+  x.strokeStyle = 'rgba(120,80,40,.22)'; x.lineWidth = 3;
+  x.beginPath(); x.arc(W * 0.78, H * 0.86, W * 0.1, 0, Math.PI * 2); x.stroke();
+  // تعتيم خفيف عند الحواف
+  const v = x.createRadialGradient(W / 2, H / 2, W * 0.35, W / 2, H / 2, H * 0.75);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(80,50,10,.22)');
+  x.fillStyle = v; x.fillRect(0, 0, W, H);
+
+  // الكتابة
+  x.fillStyle = '#2c3a6b'; x.textAlign = 'center';
+  x.save();
+  x.translate(W / 2, H * 0.4); x.rotate(-0.04);
+  x.font = `600 ${W * 0.2}px Caveat, 'Segoe Script', 'Brush Script MT', cursive`;
+  x.fillText('I love you', 0, 0);
+  x.restore();
+  x.font = `700 ${W * 0.09}px 'Aref Ruqaa', serif`;
+  x.direction = 'rtl';
+  x.fillText('بحبك', W * 0.42, H * 0.47);
+
+  SRC_IMG = x.getImageData(0, 0, PW, PH);
+  SRC = SRC_IMG.data;
+}
+
+/* =========================================================
+   3) خريطة الحريق
+   لكل بيكسل رقم BT = "إمتى النار توصله".
+   النار بتتحرك بزيادة p، والبيكسل بيتحرق لما p >= BT.
+   الرقم = المسافة من نقطة الإشعال + ضوضاء عشان الحافة تبقى مش مستقيمة.
+   ========================================================= */
+const BT = new Float32Array(NP);
+let PMAX = 1;
+
+function makeNoise(n) {
+  const a = new Float32Array((n + 1) * (n + 1));
+  for (let i = 0; i < a.length; i++) a[i] = Math.random();
+  return (u, v) => {
+    const x = u * n, y = v * n;
+    const xi = Math.min(n - 1, x | 0), yi = Math.min(n - 1, y | 0);
+    const fx = x - xi, fy = y - yi;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const i = yi * (n + 1) + xi;
+    const a0 = a[i], a1 = a[i + 1], b0 = a[i + n + 1], b1 = a[i + n + 2];
+    return a0 + (a1 - a0) * sx + (b0 - a0) * sy + (a0 - a1 - b0 + b1) * sx * sy;
+  };
+}
+
+function makeBurnMap() {
+  const n1 = makeNoise(5), n2 = makeNoise(14), n3 = makeNoise(40);
+  const ix = IGN.x * dpr, iy = IGN.y * dpr;
+  const dmax = Math.hypot(Math.max(ix, PW - ix), iy);
+  let mx = 0;
+  for (let py = 0; py < PH; py++) {
+    for (let px = 0; px < PW; px++) {
+      const u = px / PW, v = py / PH;
+      const d = Math.hypot(px - ix, (py - iy) * 0.9) / dmax;
+      const nz = n1(u, v) * 0.55 + n2(u, v) * 0.3 + n3(u, v) * 0.15;
+      const val = d * 0.8 + nz * 0.26;
+      BT[py * PW + px] = val;
+      if (val > mx) mx = val;
+    }
+  }
+  PMAX = mx + 0.002;
+}
+
+/* =========================================================
+   4) رسم إطار الحريق (والريوايند بنفس الدالة بس p بيرجع لورا)
+   ========================================================= */
+const GL = 0.012;   // عرض الجمر المتوهج
+const CH = 0.035;   // عرض الفحم
+const SC = 0.11;    // عرض الاسوداد الخفيف قبل الحريق
+const FT = new Float32Array(1024).map(() => 0.72 + Math.random() * 0.28);
+let fc = 0;
+let OUT, O;
+
+function render(p) {
+  fc++;
+  for (let i = 0, j = 0; i < NP; i++, j += 4) {
+    const d = BT[i] - p;
+    if (d <= 0) { O[j + 3] = 0; continue; }            // اتحرق: شفاف
+    let r = SRC[j], g = SRC[j + 1], b = SRC[j + 2], a = 255;
+    if (d < SC) {
+      if (d < GL) {                                    // جمر
+        const t = 1 - d / GL, e = t * t * FT[(i + fc * 13) & 1023];
+        r = 28 + 227 * e; g = 14 + 124 * e; b = 8 + 20 * e;
+        if (d < 0.003) a = 255 * d / 0.003;            // حافة ناعمة
+      } else if (d < CH) {                             // فحم
+        const t = (d - GL) / (CH - GL);
+        r = 28 + 82 * t; g = 14 + 44 * t; b = 8 + 14 * t;
+      } else {                                         // اسوداد بيتلاشى
+        const t = (d - CH) / (SC - CH), k = t * t * (3 - 2 * t);
+        r = 110 + (r - 110) * k; g = 58 + (g - 58) * k; b = 22 + (b - 22) * k;
+      }
+    }
+    O[j] = r; O[j + 1] = g; O[j + 2] = b; O[j + 3] = a;
+  }
+  pctx.putImageData(OUT, 0, 0);
+}
+
+/* =========================================================
+   5) الجزيئات: شرر + دخان + وهج
+   ========================================================= */
+const fx = $('#fx'), fctx = fx.getContext('2d');
+function sizeFx() { fx.width = innerWidth; fx.height = innerHeight; }
+sizeFx(); addEventListener('resize', sizeFx);
+
+function sprite(size, stops) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  stops.forEach(([o, col]) => g.addColorStop(o, col));
+  x.fillStyle = g; x.fillRect(0, 0, size, size);
+  return c;
+}
+const SPR_SMOKE = sprite(64, [[0, 'rgba(95,85,80,1)'], [1, 'rgba(95,85,80,0)']]);
+const SPR_SPARK = sprite(32, [[0, 'rgba(255,225,160,1)'], [.3, 'rgba(255,125,25,.8)'], [1, 'rgba(255,60,0,0)']]);
+const SPR_GLOW  = sprite(64, [[0, 'rgba(255,130,40,.55)'], [1, 'rgba(255,90,20,0)']]);
+
+let parts = [];
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// بيدوّر على بيكسلات على حافة النار ويطلّع منها جزيئات
+function spawnAtFront(p, tries) {
+  if (parts.length > 650) return;
+  const r = paper.getBoundingClientRect();
+  for (let t = 0; t < tries; t++) {
+    const px = (Math.random() * PW) | 0, py = (Math.random() * PH) | 0;
+    const d = BT[py * PW + px] - p;
+    if (d > 0 && d < GL) {
+      const x = r.left + px / dpr, y = r.top + py / dpr, q = Math.random();
+      if (q < 0.5)       parts.push({ k: 0, x, y, vx: rnd(-25, 25), vy: rnd(-120, -40), age: 0, life: rnd(.6, 1.6), s: rnd(6, 14), ph: Math.random() * 6 });
+      else if (q < 0.75) parts.push({ k: 1, x, y, vx: rnd(-10, 10), vy: rnd(-45, -18), age: 0, life: rnd(2.5, 4.5), s: rnd(30, 60), g: rnd(30, 60) });
+      else if (q < 0.9)  parts.push({ k: 2, x, y, vx: 0, vy: 0, age: 0, life: .4, s: rnd(90, 160) });
+    }
+  }
+}
+
+let last = performance.now();
+function fxLoop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  fctx.clearRect(0, 0, fx.width, fx.height);
+  for (const p of parts) {
+    p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.k === 0) p.x += Math.sin(p.age * 8 + p.ph) * 0.4;
+  }
+  parts = parts.filter(p => p.age < p.life);
+
+  fctx.globalCompositeOperation = 'source-over';
+  for (const p of parts) if (p.k === 1) {
+    const u = p.age / p.life, s = p.s + p.g * u;
+    fctx.globalAlpha = 0.2 * Math.sin(Math.PI * u);
+    fctx.drawImage(SPR_SMOKE, p.x - s / 2, p.y - s / 2, s, s);
+  }
+  fctx.globalCompositeOperation = 'lighter';
+  for (const p of parts) {
+    const u = p.age / p.life;
+    if (p.k === 0) {
+      fctx.globalAlpha = (1 - u) * (0.7 + 0.3 * Math.sin(p.age * 30));
+      fctx.drawImage(SPR_SPARK, p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+    } else if (p.k === 2) {
+      fctx.globalAlpha = 1 - u;
+      fctx.drawImage(SPR_GLOW, p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+    }
+  }
+  fctx.globalAlpha = 1;
+  requestAnimationFrame(fxLoop);
+}
+requestAnimationFrame(fxLoop);
+
+/* =========================================================
+   6) الولاعة
+   ========================================================= */
+const lighter = $('#lighter'), flame = $('#flame'), wrap = $('#paperWrap');
+function lighterRest()   { lighter.style.transform = `translate(${W - 4}px, ${H - 66}px) rotate(7deg)`; }
+function lighterActive() { lighter.style.transform = `translate(${IGN.x - 20}px, ${H - 16}px) rotate(-6deg)`; }
+
+/* =========================================================
+   7) التسلسل الزمني كله
+   ========================================================= */
+const ease = t => t * t * (3 - 2 * t);
+let gen = 0, burning = false, sparkRate = 0, p = -0.2;
+
+function resetState() {
+  p = -0.2; burning = false; parts = [];
+  pctx.putImageData(SRC_IMG, 0, 0);
+  wrap.classList.remove('vhs'); wrap.style.transform = '';
+  flame.classList.remove('on');
+  lighter.style.transition = 'none'; lighterRest(); void lighter.offsetWidth; lighter.style.transition = '';
+  $('#msg').classList.remove('show');
+  $('#rw').classList.remove('show');
+  wrap.style.transition = 'none'; wrap.style.opacity = 0; void wrap.offsetWidth;
+  wrap.style.transition = 'opacity 1.2s';
+}
+
+async function sequence(sleep, tween) {
+  resetState();
+  await sleep(300);
+
+  // الورقة تظهر
+  wrap.style.opacity = 1;
+  await sleep(1500);
+
+  // الولاعة تروح لمكان الإشعال وتولّع
+  lighterActive();
+  await sleep(1100);
+  flame.classList.add('on');
+  await sleep(900);
+
+  // الحريق (والولاعة ترجع مكانها بعد ثانية ونص)
+  burning = true; sparkRate = 260;
+  const lighterAway = (async () => {
+    await sleep(1400);
+    flame.classList.remove('on');
+    lighterRest();
+  })();
+  await Promise.all([
+    tween(8200, k => {
+      const e = ease(k) * 0.35 + k * 0.65;
+      p = -0.02 + (PMAX + 0.02) * e;
+      render(p);
+      spawnAtFront(p, sparkRate);
+    }),
+    lighterAway
+  ]);
+  burning = false;
+  pctx.clearRect(0, 0, PW, PH);
+  await sleep(1000);
+
+  // الرسالة
+  $('#msg').classList.add('show');
+  await sleep(7000);
+  $('#msg').classList.remove('show');
+  await sleep(900);
+
+  // ريوايند: الورقة ترجع من الرماد
+  wrap.classList.add('vhs');
+  $('#rw').classList.add('show');
+  let jit = 0;
+  await tween(6500, k => {
+    p = PMAX * (1 - ease(k)) - 0.2 * ease(k);
+    render(p);
+    spawnAtFront(p, 60);
+    const sec = Math.round(11 * (1 - k));
+    $('#rwText').textContent = 'REWIND ◀◀ 00:' + String(sec).padStart(2, '0');
+    if (++jit % 6 === 0) wrap.style.transform = `translateX(${rnd(-2, 2)}px)`;
+  });
+  wrap.style.transform = '';
+  wrap.classList.remove('vhs');
+  pctx.putImageData(SRC_IMG, 0, 0);
+  $('#rw').classList.remove('show');
+  await sleep(3200);
+  // وبعدها بيعيد من الأول
+}
+
+// دورة تشغيل بتتلغي لو المستخدم ضغط على الشاشة (replay)
+async function loop() {
+  const g = ++gen;
+  const alive = () => { if (g !== gen) throw 'cancelled'; };
+  const sleep = async ms => { await new Promise(r => setTimeout(r, ms)); alive(); };
+  const tween = async (ms, fn) => {
+    await new Promise(res => {
+      const t0 = performance.now();
+      (function step(now) {
+        if (g !== gen) return res();
+        const k = Math.min(1, (now - t0) / ms);
+        fn(k);
+        k < 1 ? requestAnimationFrame(step) : res();
+      })(t0);
+    });
+    alive();
+  };
+  try { while (true) await sequence(sleep, tween); }
+  catch (e) { if (e !== 'cancelled') console.error(e); }
+}
+
+/* =========================================================
+   8) تشغيل
+   ========================================================= */
+(async function init() {
+  try {
+    await Promise.race([
+      Promise.all([
+        document.fonts.load("600 40px Caveat"),
+        document.fonts.load("700 40px 'Aref Ruqaa'", 'بحبك'),
+        document.fonts.load("700 20px Cairo", 'فيه')
+      ]),
+      new Promise(r => setTimeout(r, 2000))
+    ]);
+  } catch (e) {}
+  makePaper();
+  makeBurnMap();
+  OUT = pctx.createImageData(PW, PH); O = OUT.data;
+  loop();
+  addEventListener('pointerdown', loop);   // اضغط في أي مكان عشان تعيد من الأول
+})();
+</script>
+</body>
+</html>
